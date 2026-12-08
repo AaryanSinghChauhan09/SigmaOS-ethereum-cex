@@ -16,7 +16,7 @@ fn main() {
             size: 0.8,
         },
     ];
-    let bids = vec![
+    let bids = [
         Level {
             price: 3450.00,
             size: 2.0,
