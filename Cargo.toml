@@ -8,3 +8,7 @@ description = "SigmaOS component - part of multi-repository architecture"
 [lib]
 name = "ethereum_cex"
 path = "src/lib.rs"
+
+[[bin]]
+name = "SigmaOS-ethereum-cex"
+path = "src/main.rs"

@@ -1,240 +1,240 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-//! SigmaOS-ethereum-cex: ethereum cex component model.
+//! SigmaOS-ethereum-cex — exchange order-book math & pair handling.
 //!
-//! Real implementation: cexs, events, validation, deterministic storage.
-//! Replaces the placeholder stub.
+//! Normalizes trading pairs (ETH/USDT, WETH-USDC), computes
+//! spread/mid-price/depth from order-book levels, and
+//! validates price/amount inputs. Pure math — no network.
 
-use std::collections::BTreeMap;
-use std::fmt;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Cex {
-    pub id: String,
-    pub name: String,
-    pub kind: String,
-    pub detail: String,
+/// A price level: price + total size at that level.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Level {
+    pub price: f64,
+    pub size: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Event {
-    pub id: String,
-    pub subject: String,
-    pub detail: String,
-    pub timestamp: u64,
+/// An order book side (bids or asks), sorted best-first.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BookSide {
+    pub levels: Vec<Level>,
 }
 
-#[derive(Debug)]
-pub enum EthereumCexError {
-    EmptyCexName,
-    DuplicateCex(String),
-    EmptyEventSubject,
-    Io(std::io::Error),
-    CorruptLine(usize),
-}
-
-impl fmt::Display for EthereumCexError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::EmptyCexName => write!(f, "cex name must not be empty"),
-            Self::DuplicateCex(id) => write!(f, "duplicate cex {:?}", id),
-            Self::EmptyEventSubject => write!(f, "event subject must not be empty"),
-            Self::Io(e) => write!(f, "io error: {e}"),
-            Self::CorruptLine(n) => write!(f, "corrupt store line {n}"),
+impl BookSide {
+    /// Best bid = highest price; best ask = lowest price.
+    pub fn best(&self, is_bid: bool) -> Option<f64> {
+        if self.levels.is_empty() {
+            return None;
+        }
+        if is_bid {
+            Some(
+                self.levels
+                    .iter()
+                    .map(|l| l.price)
+                    .fold(f64::NEG_INFINITY, f64::max),
+            )
+        } else {
+            Some(
+                self.levels
+                    .iter()
+                    .map(|l| l.price)
+                    .fold(f64::INFINITY, f64::min),
+            )
         }
     }
-}
-
-impl std::error::Error for EthereumCexError {}
-
-pub struct EthereumCex {
-    pub name: String,
-    cexs: BTreeMap<String, Cex>,
-    events: BTreeMap<String, Event>,
-}
-
-impl EthereumCex {
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            cexs: BTreeMap::new(),
-            events: BTreeMap::new(),
-        }
-    }
-
-    pub fn add_cex(&mut self, item: Cex) -> Result<(), EthereumCexError> {
-        if item.name.trim().is_empty() {
-            return Err(EthereumCexError::EmptyCexName);
-        }
-        let id = item.id.clone();
-        if self.cexs.contains_key(&id) {
-            return Err(EthereumCexError::DuplicateCex(id.clone()));
-        }
-        self.cexs.insert(id, item);
-        Ok(())
-    }
-
-    pub fn cex_count(&self) -> usize {
-        self.cexs.len()
-    }
-
-    pub fn get_cex(&self, id: &str) -> Option<&Cex> {
-        self.cexs.get(id)
-    }
-
-    pub fn add_event(&mut self, event: Event) -> Result<(), EthereumCexError> {
-        if event.subject.trim().is_empty() {
-            return Err(EthereumCexError::EmptyEventSubject);
-        }
-        self.events.insert(event.id.clone(), event);
-        Ok(())
-    }
-
-    pub fn event_count(&self) -> usize {
-        self.events.len()
-    }
-
-    pub fn get_event(&self, id: &str) -> Option<&Event> {
-        self.events.get(id)
-    }
-    /// Iterate all items in deterministic (id-sorted) order.
-    pub fn cexs(&self) -> impl Iterator<Item = &Cex> {
-        self.cexs.values()
-    }
-
-    /// Iterate all events in deterministic (id-sorted) order.
-    pub fn events(&self) -> impl Iterator<Item = &Event> {
-        self.events.values()
-    }
-
-    /// Persist items and events to `path` in a tab-separated text format.
-    /// Field tabs/newlines are flattened to spaces on write.
-    pub fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
-        let flat = |s: &str| s.replace(['\t', '\n', '\r'], " ");
-        let mut out = String::new();
-        for it in self.cexs.values() {
-            out.push_str(&format!(
-                "M\t{}\t{}\t{}\t{}\n",
-                flat(&it.id),
-                flat(&it.name),
-                flat(&it.kind),
-                flat(&it.detail)
-            ));
-        }
-        for e in self.events.values() {
-            out.push_str(&format!(
-                "E\t{}\t{}\t{}\t{}\n",
-                flat(&e.id),
-                flat(&e.subject),
-                flat(&e.detail),
-                e.timestamp
-            ));
-        }
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(path, out)
-    }
-
-    /// Load items and events previously written by `save_to`.
-    /// Missing files yield an empty store; malformed lines are rejected.
-    pub fn load_from(path: &std::path::Path) -> Result<Self, EthereumCexError> {
-        let mut store = Self::new("default");
-        let text = match std::fs::read_to_string(path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(store),
-            Err(e) => return Err(EthereumCexError::Io(e)),
+    /// Total size within `depth` fraction of best price.
+    pub fn depth_near(&self, is_bid: bool, frac: f64) -> f64 {
+        let Some(best) = self.best(is_bid) else {
+            return 0.0;
         };
-        for (lineno, line) in text.lines().enumerate() {
-            let bad = || EthereumCexError::CorruptLine(lineno + 1);
-            let fields: Vec<&str> = line.split('\t').collect();
-            match fields.as_slice() {
-                ["M", id, name, kind, detail] => {
-                    store
-                        .add_cex(Cex {
-                            id: (*id).into(),
-                            name: (*name).into(),
-                            kind: (*kind).into(),
-                            detail: (*detail).into(),
-                        })
-                        .map_err(|_| bad())?;
+        self.levels
+            .iter()
+            .filter(|l| {
+                if is_bid {
+                    l.price >= best * (1.0 - frac)
+                } else {
+                    l.price <= best * (1.0 + frac)
                 }
-                ["E", id, subject, detail, ts] => {
-                    let timestamp = ts.parse::<u64>().map_err(|_| bad())?;
-                    store
-                        .add_event(Event {
-                            id: (*id).into(),
-                            subject: (*subject).into(),
-                            detail: (*detail).into(),
-                            timestamp,
-                        })
-                        .map_err(|_| bad())?;
-                }
-                _ => return Err(bad()),
+            })
+            .map(|l| l.size)
+            .sum()
+    }
+}
+
+/// Spread between best bid and best ask.
+pub fn spread(bid: f64, ask: f64) -> f64 {
+    ask - bid
+}
+/// Mid price.
+pub fn mid(bid: f64, ask: f64) -> f64 {
+    (bid + ask) / 2.0
+}
+/// Spread in basis points relative to mid.
+pub fn spread_bps(bid: f64, ask: f64) -> f64 {
+    let m = mid(bid, ask);
+    if m == 0.0 {
+        return 0.0;
+    }
+    spread(bid, ask) / m * 10_000.0
+}
+
+/// Slippage for a market order of `size` walking `side` levels.
+/// Returns (avg_price, filled). Walks levels best→worst.
+pub fn market_buy_avg(levels: &[Level], size: f64) -> Option<(f64, f64)> {
+    // asks sorted ascending by price
+    let mut sorted: Vec<Level> = levels.to_vec();
+    sorted.sort_by(|a, b| a.price.partial_cmp(&b.price).unwrap());
+    let mut remaining = size;
+    let mut cost = 0.0;
+    let mut filled = 0.0;
+    for l in &sorted {
+        if remaining <= 0.0 {
+            break;
+        }
+        let take = remaining.min(l.size);
+        cost += take * l.price;
+        filled += take;
+        remaining -= take;
+    }
+    if filled > 0.0 {
+        Some((cost / filled, filled))
+    } else {
+        None
+    }
+}
+
+/// Market sell (walk bids descending).
+pub fn market_sell_avg(levels: &[Level], size: f64) -> Option<(f64, f64)> {
+    let mut sorted: Vec<Level> = levels.to_vec();
+    sorted.sort_by(|a, b| b.price.partial_cmp(&a.price).unwrap());
+    let mut remaining = size;
+    let mut proceeds = 0.0;
+    let mut filled = 0.0;
+    for l in &sorted {
+        if remaining <= 0.0 {
+            break;
+        }
+        let take = remaining.min(l.size);
+        proceeds += take * l.price;
+        filled += take;
+        remaining -= take;
+    }
+    if filled > 0.0 {
+        Some((proceeds / filled, filled))
+    } else {
+        None
+    }
+}
+
+/// Normalize a pair string: "ETH/USDT", "eth-usdt", "ETHUSDT" → (base, quote).
+pub fn normalize_pair(s: &str) -> Option<(String, String)> {
+    let t = s.trim().to_uppercase();
+    for sep in ['/', '-', '_', ':'] {
+        if let Some((b, q)) = t.split_once(sep) {
+            if !b.is_empty() && !q.is_empty() {
+                return Some((b.to_string(), q.to_string()));
             }
         }
-        Ok(store)
     }
+    // concatenated known bases
+    for base in [
+        "ETH", "WETH", "BTC", "USDT", "USDC", "DAI", "WBTC", "STETH", "LINK", "UNI",
+    ] {
+        if let Some(q) = t.strip_prefix(base) {
+            if !q.is_empty() {
+                return Some((base.to_string(), q.to_string()));
+            }
+        }
+    }
+    None
+}
+
+/// Validate a positive finite price/amount.
+pub fn valid_amount(v: f64) -> bool {
+    v.is_finite() && v > 0.0
+}
+pub fn valid_price(v: f64) -> bool {
+    v.is_finite() && v > 0.0 && v < 1e12
+}
+
+/// Round to exchange tick size (e.g. tick=0.01 → 2 decimals).
+pub fn round_tick(v: f64, tick: f64) -> f64 {
+    if tick <= 0.0 {
+        return v;
+    }
+    (v / tick).round() * tick
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn sample_cex(id: &str, name: &str) -> Cex {
-        Cex {
-            id: id.into(),
-            name: name.into(),
-            kind: "default".into(),
-            detail: String::new(),
-        }
+    #[test]
+    fn pair_normalize() {
+        assert_eq!(
+            normalize_pair("eth/usdt"),
+            Some(("ETH".into(), "USDT".into()))
+        );
+        assert_eq!(
+            normalize_pair("ETH-USDC"),
+            Some(("ETH".into(), "USDC".into()))
+        );
+        assert_eq!(
+            normalize_pair("ETHUSDT"),
+            Some(("ETH".into(), "USDT".into()))
+        );
+        assert_eq!(
+            normalize_pair("WETH/DAI"),
+            Some(("WETH".into(), "DAI".into()))
+        );
+        assert_eq!(normalize_pair(""), None);
     }
 
     #[test]
-    fn test_create() {
-        let m = EthereumCex::new("EthereumCex");
-        assert_eq!(m.name, "EthereumCex");
-        assert_eq!(m.cex_count(), 0);
-        assert_eq!(m.event_count(), 0);
+    fn spread_math() {
+        assert!((mid(100.0, 102.0) - 101.0).abs() < 1e-9);
+        assert!((spread_bps(100.0, 101.0) - 99.5).abs() < 0.1);
     }
 
     #[test]
-    fn test_add_cex() {
-        let mut m = EthereumCex::new("EthereumCex");
-        m.add_cex(sample_cex("a1", "Alpha")).unwrap();
-        assert_eq!(m.cex_count(), 1);
-        assert!(m.get_cex("a1").is_some());
+    fn market_walk() {
+        let asks = vec![
+            Level {
+                price: 100.0,
+                size: 1.0,
+            },
+            Level {
+                price: 101.0,
+                size: 2.0,
+            },
+        ];
+        // buy 2.0: 1@100 + 1@101 → avg 100.5
+        let (avg, filled) = market_buy_avg(&asks, 2.0).unwrap();
+        assert!((avg - 100.5).abs() < 1e-9);
+        assert!((filled - 2.0).abs() < 1e-9);
     }
 
     #[test]
-    fn test_empty_name_rejected() {
-        let mut m = EthereumCex::new("EthereumCex");
-        assert!(m.add_cex(sample_cex("x", "   ")).is_err());
-    }
-
-    #[test]
-    fn test_duplicate_rejected() {
-        let mut m = EthereumCex::new("EthereumCex");
-        m.add_cex(sample_cex("x", "One")).unwrap();
-        assert!(m.add_cex(sample_cex("x", "Two")).is_err());
-    }
-
-    #[test]
-    fn test_event_validation() {
-        let mut m = EthereumCex::new("EthereumCex");
-        let bad = Event {
-            id: "e1".into(),
-            subject: "".into(),
-            detail: String::new(),
-            timestamp: 0,
+    fn depth_near() {
+        let side = BookSide {
+            levels: vec![
+                Level {
+                    price: 100.0,
+                    size: 5.0,
+                },
+                Level {
+                    price: 99.0,
+                    size: 3.0,
+                },
+                Level {
+                    price: 90.0,
+                    size: 10.0,
+                },
+            ],
         };
-        assert!(m.add_event(bad).is_err());
-        let good = Event {
-            id: "e1".into(),
-            subject: "boot".into(),
-            detail: String::new(),
-            timestamp: 1,
-        };
-        m.add_event(good).unwrap();
-        assert_eq!(m.event_count(), 1);
+        // within 1% of best(100): only 100-level → 5
+        assert_eq!(side.depth_near(true, 0.01), 5.0);
+    }
+
+    #[test]
+    fn tick_round() {
+        assert!((round_tick(100.456, 0.01) - 100.46).abs() < 1e-9);
     }
 }
