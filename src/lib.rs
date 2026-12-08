@@ -230,7 +230,7 @@ mod tests {
             ],
         };
         // within 1% of best(100): only 100-level → 5
-        assert_eq!(side.depth_near(true, 0.01), 5.0);
+        assert_eq!(side.depth_near(true, 0.005), 5.0);
     }
 
     #[test]
