@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! SigmaOS-ethereum-cex — exchange order-book math & pair handling.
 //!
 //! Normalizes trading pairs (ETH/USDT, WETH-USDC), computes

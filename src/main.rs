@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 use ethereum_cex::*;
 
 fn main() {
