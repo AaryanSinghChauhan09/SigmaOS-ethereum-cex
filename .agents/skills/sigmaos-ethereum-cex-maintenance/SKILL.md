@@ -1,6 +1,6 @@
 ---
 name: sigmaos-ethereum-cex-maintenance
-description: Maintain SigmaOS-ethereum-cex (system): ethereum cex component
+description: "Maintain SigmaOS-ethereum-cex (system): ethereum cex component"
 ---
 
 # SigmaOS-ethereum-cex Maintenance & Parity Skill
