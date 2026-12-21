@@ -3,7 +3,7 @@ name = "SigmaOS-ethereum-cex"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "ethereum cex component"
+description = "exchange order-book math & pair handling"
 upstream = []
 
 [contract]

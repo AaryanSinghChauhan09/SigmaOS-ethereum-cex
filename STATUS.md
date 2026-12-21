@@ -4,7 +4,7 @@
 
 ## 1. Current Working Status
 
-- **Description:** ethereum cex component
+- **Description:** exchange order-book math & pair handling
 - **Working State:** **Implemented & Tested**
 - **Component Metadata:** Name `SigmaOS-ethereum-cex` · Version `0.1.0` · Kind `component` · Category `Components`
 - **Declared Maturity:** `Implemented` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No
