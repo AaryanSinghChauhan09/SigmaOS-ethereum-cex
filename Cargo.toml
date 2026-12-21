@@ -3,7 +3,7 @@ name = "SigmaOS-ethereum-cex"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "SigmaOS component - part of multi-repository architecture"
+description = "exchange order-book math & pair handling"
 
 [lib]
 name = "ethereum_cex"
