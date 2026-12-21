@@ -7,7 +7,7 @@ description = "exchange order-book math & pair handling"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["SigmaOS-ethereum-cex", "sigmaos-ethereum-cex"]
 depends_on = []
 
 [maturity]
