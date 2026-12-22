@@ -1,6 +1,6 @@
 # SigmaOS-ethereum-cex
 
-- **Description:** ethereum cex component
+- **Description:** exchange order-book math & pair handling
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~293 non-empty LOC
 - **Tests:** `tests/` present
