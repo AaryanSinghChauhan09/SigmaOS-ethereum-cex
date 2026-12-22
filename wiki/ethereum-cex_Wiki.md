@@ -4,7 +4,7 @@ ethereum cex component
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `SigmaOS-ethereum-cex`, `sigmaos-ethereum-cex`
 - **Maturity:** Implemented
 - **Language:** rust
 
