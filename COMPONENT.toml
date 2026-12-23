@@ -4,6 +4,7 @@ tier = 2
 stability = "beta"
 language = "rust"
 description = "exchange order-book math & pair handling"
+license = "GPL-3.0-or-later"
 upstream = []
 
 [contract]
